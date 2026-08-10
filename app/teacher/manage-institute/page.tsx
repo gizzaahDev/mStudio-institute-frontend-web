@@ -1,0 +1,33 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { Building2, Loader2, Settings2, UsersRound, UserPlus, Trash2 } from 'lucide-react'
+import { toast } from 'react-hot-toast'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useAuth } from '@/lib/auth-context'
+import { createInstituteInvitation, getOwnerWorkspace, removeInstituteTeacher, switchTeacherWorkspace, type OwnerWorkspaceResponse } from '@/lib/backend-api'
+
+export default function ManageInstitutePage() {
+  const { profile } = useAuth()
+  const [switching, setSwitching] = useState(false)
+  const [workspace, setWorkspace] = useState<OwnerWorkspaceResponse | null>(null)
+  const [teacherCode, setTeacherCode] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { void getOwnerWorkspace().then(setWorkspace).catch(() => undefined) }, [])
+  const instituteId = String((profile as { activeInstituteId?: string } | null)?.activeInstituteId || '')
+  const instituteMembers = useMemo(() => workspace?.institutes.find((item) => item.id === instituteId)?.teachers || [], [workspace, instituteId])
+  const inviteByCode = async () => { if (!instituteId || !teacherCode.trim()) return toast.error('Enter a teacher ID'); setSaving(true); try { await createInstituteInvitation({ instituteId, teacherCode }); toast.success('Invitation sent to the teacher notifications'); setTeacherCode('') } catch (error: any) { toast.error(error.message || 'Teacher ID was not found') } finally { setSaving(false) } }
+  const removeTeacher = async (uid: string) => { if (!confirm('Remove this teacher from the institute?')) return; setSaving(true); try { await removeInstituteTeacher(instituteId, uid); toast.success('Teacher removed from institute'); setWorkspace(await getOwnerWorkspace()) } catch (error: any) { toast.error(error.message || 'Could not remove teacher') } finally { setSaving(false) } }
+  const instituteName = String((profile as { activeInstituteName?: string } | null)?.activeInstituteName || 'Institute workspace')
+  const switchToIndependent = async () => {
+    setSwitching(true)
+    try { await new Promise((resolve) => window.setTimeout(resolve, 650)); await switchTeacherWorkspace('solo:' + String(profile?.uid || profile?.id || '')); window.location.assign('/teacher') } catch (error: any) { toast.error(error.message || 'Could not switch to the independent workspace'); setSwitching(false) }
+  }
+  return <div className='space-y-7'>
+    <div><p className='text-sm font-medium text-primary'>Institute workspace</p><h1 className='mt-1 text-3xl font-bold'>Manage Institute</h1><p className='mt-2 text-muted-foreground'>You are working inside {instituteName}. Independent teacher classes and resources are intentionally hidden in this mode.</p></div>
+    <div className='grid gap-4 md:grid-cols-3'><Card><CardHeader><Building2 className='h-6 w-6 text-primary' /><CardTitle className='pt-3'>{instituteName}</CardTitle><CardDescription>Active institute account</CardDescription></CardHeader></Card><Card><CardHeader><UsersRound className='h-6 w-6 text-primary' /><CardTitle className='pt-3'>Institute team</CardTitle><CardDescription>Use this workspace to manage the institute owner and teacher team.</CardDescription></CardHeader></Card><Card><CardHeader><Settings2 className='h-6 w-6 text-primary' /><CardTitle className='pt-3'>Institute appearance</CardTitle><CardDescription>This workspace uses the institute visual identity selected by the administrator.</CardDescription></CardHeader></Card></div>
+    <Card><CardHeader><CardTitle className='flex items-center gap-2'><UserPlus className='h-5 w-5 text-primary' />Manage teachers</CardTitle><CardDescription>Invite an existing teacher by their six-digit teacher ID. The invitation appears in their notification panel and they can accept or reject it.</CardDescription></CardHeader><CardContent className='space-y-5'><div className='flex flex-col gap-2 sm:flex-row'><input className='h-10 flex-1 rounded-md border bg-background px-3' value={teacherCode} onChange={(event) => { const digits = event.target.value.replace(/[^0-9]/g, '').slice(0, 6); setTeacherCode(digits.length > 3 ? digits.slice(0, 3) + '-' + digits.slice(3) : digits) }} placeholder='Teacher ID, e.g. 000-001' /><Button disabled={saving || teacherCode.replace(/[^0-9]/g, '').length !== 6} onClick={() => void inviteByCode()}>{saving && <Loader2 className='h-4 w-4 animate-spin' />}Send invitation</Button></div><div className='space-y-2'>{instituteMembers.map((teacher) => <div key={teacher.uid} className='flex items-center justify-between gap-3 rounded-lg border p-3'><div><p className='font-medium'>{teacher.displayName || teacher.email}</p><p className='text-xs text-muted-foreground'>{teacher.email}</p></div><Button size='sm' variant='outline' disabled={saving || teacher.uid === profile?.uid} onClick={() => void removeTeacher(teacher.uid)}><Trash2 className='h-4 w-4' />Remove</Button></div>)}{!instituteMembers.length && <p className='text-sm text-muted-foreground'>No teachers have joined this institute yet.</p>}</div></CardContent></Card>\n    <Card><CardHeader><CardTitle>Open my teaching subspace</CardTitle><CardDescription>Open your own institute teaching workspace in a new browser window. It contains only your classes, students, attendance, resources, assignments, messages, reports, notices, calendar, payments, and profile.</CardDescription></CardHeader><CardContent><Button onClick={() => window.open('/teacher/classes', '_blank', 'noopener,noreferrer')}>Open my teaching space</Button></CardContent></Card>\n    <Card><CardHeader><CardTitle>Return to independent teacher workspace</CardTitle><CardDescription>Switching back opens your separate personal teaching application. The institute workspace remains unchanged.</CardDescription></CardHeader><CardContent><Button variant='outline' disabled={switching} onClick={() => void switchToIndependent()}>{switching && <Loader2 className='h-4 w-4 animate-spin' />}Switch to independent workspace</Button></CardContent></Card>
+    {switching && <div className='fixed inset-0 z-[70] flex flex-col items-center justify-center bg-background/95 text-center'><Building2 className='mb-4 h-12 w-12 animate-pulse text-primary' /><h2 className='text-2xl font-bold'>Switching to independent workspace</h2><p className='mt-2 text-muted-foreground'>Loading your personal teacher application</p><Loader2 className='mt-6 h-6 w-6 animate-spin text-primary' /></div>}
+  </div>
+}
